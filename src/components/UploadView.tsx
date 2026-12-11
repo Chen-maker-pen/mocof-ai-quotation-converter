@@ -292,7 +292,7 @@ export const UploadView: React.FC<UploadViewProps> = ({
 
           <div role="status" aria-live="polite" className="border-t border-slate-100 pt-3 text-sm text-slate-700">
             {conversionProgress || 'Waiting for the background worker'}
-            <p className="mt-2 text-xs text-slate-500">Each prompt runs in document order. Longer processing is expected; completed steps are checkpointed.</p>
+            <p className="mt-2 text-xs text-slate-500">Each prompt runs in document order. Keep this tab open while processing.</p>
           </div>
         </div>
       )}

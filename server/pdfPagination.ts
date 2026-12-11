@@ -15,6 +15,11 @@ export function paginateQuotation(xml:string):string {
  for(const m of xml.matchAll(/<mergeCell\b[^>]*ref="[A-Z]+(\d+):[A-Z]+(\d+)"/g))for(let r=Number(m[1]);r<Number(m[2]);r++)blocked.add(r);
  // Keep the three-row room/table heading with its first item.
  for(const m of xml.matchAll(/<row\b[^>]*\br="(\d+)"[^>]*>[\s\S]*?<\/row>/g)){
+  const rowNumber=Number(m[1]);
+  // A subtotal belongs with the preceding item, never alone at the page top.
+  if(/<t(?:\s[^>]*)?>[^<]*Total\s*(?:Price|Supplementary)[^<]*<\/t>/i.test(m[0]))blocked.add(rowNumber-1);
+  // The final electrical description continues on the following row.
+  if(/Supply and install flat Plaster/i.test(m[0]))blocked.add(rowNumber);
   if(/<t(?:\s[^>]*)?>No<\/t>/.test(m[0])&&Number(m[1])>6){const r=Number(m[1]);blocked.add(r);blocked.add(r-1);blocked.add(r-2);}
  }
  const requested=new Set([...xml.matchAll(/<brk\b[^>]*id="(\d+)"/g)].map(m=>Number(m[1])));

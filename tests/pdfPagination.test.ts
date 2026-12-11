@@ -9,3 +9,11 @@ test('page breaks keep merged item rows together and preserve existing section b
  assert.equal(/<sheetData>(.*?)<\/sheetData>/.exec(out)?.[1],rows);
  assert.equal(paginateQuotation(out),out);
 });
+
+test('subtotal and continued electrical description cannot become orphan rows',()=>{
+ const rows=Array.from({length:30},(_,i)=>`<row r="${i+1}" ht="50"><c t="inlineStr"><is><t>${i===19?'Total Price:':i===20?'Supply and install flat Plaster Ceiling':'item'}</t></is></c></row>`).join('');
+ const xml=`<worksheet><cols><col min="1" max="10" width="12"/></cols><sheetData>${rows}</sheetData><rowBreaks><brk id="19"/><brk id="21"/></rowBreaks></worksheet>`;
+ const out=paginateQuotation(xml);
+ assert.ok(!/<brk id="(?:19|21)"/.test(out));
+ assert.equal(/<sheetData>(.*?)<\/sheetData>/.exec(out)?.[1],rows);
+});

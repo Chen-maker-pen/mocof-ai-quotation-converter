@@ -14,6 +14,7 @@ import {
 } from './types.js';
 import { Navbar } from './components/Navbar.tsx';
 import { UploadView } from './components/UploadView.tsx';
+import { SourceClone } from './components/SourceClone.tsx';
 import { ConversionCustomerDetails } from './components/UploadView.tsx';
 import { QuotationEditor } from './components/QuotationEditor.tsx';
 import { AdminProfile } from './components/AdminProfile.tsx';
@@ -21,6 +22,8 @@ import { TestRunner } from './components/TestRunner.tsx';
 import { AlertCircle, CheckCircle, X } from 'lucide-react';
 
 export default function App() {
+  const localConversion = ['localhost', '127.0.0.1', '[::1]'].includes(window.location.hostname);
+  const cloneOnly = new URLSearchParams(window.location.search).get('stage') === 'source';
   const [activeTab, setActiveTab] = useState<'dashboard' | 'upload' | 'conversion' | 'editor' | 'admin' | 'tests'>('upload');
   const [projects, setProjects] = useState<Project[]>([]);
   const [currentProject, setCurrentProject] = useState<Project | null>(null);
@@ -36,9 +39,10 @@ export default function App() {
 
   // Initial Load
   useEffect(() => {
+    if (cloneOnly) return;
     loadProfile();
     const lastJob = localStorage.getItem('mocof-last-job');
-    if (lastJob) {
+    if (lastJob && !localConversion) {
       setIsProcessing(true);
       watchJob(lastJob).catch(err => setConversionError(err.message)).finally(() => setIsProcessing(false));
     }
@@ -154,7 +158,7 @@ export default function App() {
       // recipe in the background, so a slow Gemini/workbook conversion does
       // not hit the Vercel serverless timeout.
       const sourceName = file.name.replace(/\.[^.]+$/, '') || 'New Chinese Supplier Quotation';
-      const queued = await api.createPersistentConversionJob(file, {
+      const projectData = {
         name: sourceName,
         customerName: details.customerName,
         customerPhone: '',
@@ -167,7 +171,16 @@ export default function App() {
         currency: details.currency,
         selectedArea,
         customerSqft: details.customerSqft,
-      });
+      };
+      if (localConversion) {
+        setConversionProgress('Processing locally — keep this tab open. No cloud storage is used.');
+        const result = await api.createAndConvertSupplierFile(file, projectData);
+        setCurrentProject(result.project); setCurrentQuote(result.quote);
+        setExceptions(result.exceptions || []); setVersions([]);
+        setActiveTab('editor');
+        return;
+      }
+      const queued = await api.createPersistentConversionJob(file, projectData);
 
       localStorage.setItem('mocof-last-job', queued.job.id);
       await watchJob(queued.job.id);
@@ -329,23 +342,24 @@ export default function App() {
       )}
 
       {/* Main App Navbar */}
-      <Navbar
+      {cloneOnly ? <header className="bg-black text-white px-8 py-5"><strong>MOCOF — Original workbook verification</strong><a className="float-right underline" href="/">Back to quotation app</a></header> : <Navbar
         activeTab={activeTab}
         setActiveTab={setActiveTab}
         projectName={currentProject?.name}
         quotationNumber={currentProject?.quotationNumber}
         onResetSeed={handleResetSeed}
-      />
+      />}
 
       {/* Main Content Area */}
       <main className="flex-1 max-w-7xl w-full mx-auto p-4 sm:p-6 lg:p-8 space-y-6">
-        {activeTab === 'upload' && (
+        {cloneOnly && <SourceClone />}
+        {!cloneOnly && activeTab === 'upload' && (
           <UploadView
             onProcessFile={handleProcessFile}
             isProcessing={isProcessing}
             conversionError={conversionError}
             conversionProgress={conversionProgress}
-            onResumeSavedJob={localStorage.getItem('mocof-last-job') ? resumeSavedJob : undefined}
+            onResumeSavedJob={!localConversion && localStorage.getItem('mocof-last-job') ? resumeSavedJob : undefined}
             currentProjectName={currentProject?.name}
             quotationNumber={currentProject?.quotationNumber}
           />

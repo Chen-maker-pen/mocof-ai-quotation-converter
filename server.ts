@@ -1,3 +1,4 @@
+import {receiveStudioHandoff} from './server/studioHandoff.js';
 import {validateAreaSelection} from './server/areaSelection.js';
 import 'dotenv/config';
 import {resumePersistentConversionJob, browserConversionResult, readJobExport} from './server/persistentJobs.js';
@@ -204,6 +205,14 @@ export async function createApp() {
   const app = express();
 
   app.use(express.json({ limit: '50mb' }));
+  // Local integration only: never expose this unauthenticated inbox on Vercel.
+  app.post('/api/studio/handoffs', (req,res) => {
+    if(process.env.VERCEL || !['127.0.0.1','::1','::ffff:127.0.0.1'].includes(req.socket.remoteAddress||''))return res.status(403).json({error:'Local integration only.'});
+    if(req.headers.origin && req.headers.origin!==`http://${req.headers.host}`)return res.status(403).json({error:'Origin rejected.'});
+    try{return res.json(receiveStudioHandoff(req.body,path.join(process.cwd(),'data','studio-handoffs')));}
+    catch(error:any){return res.status(400).json({error:error.message});}
+  });
+
   app.use(express.urlencoded({ extended: true, limit: '50mb' }));
 
   // API Routes
@@ -395,6 +404,10 @@ export async function createApp() {
         return res.status(400).json({ error: 'Please choose the original Chinese supplier XLSX file before starting conversion.' });
       }
       const input = req.body.projectData ? JSON.parse(req.body.projectData) : {};
+      if (!/\.xlsx$/i.test(req.file.originalname) || req.file.buffer.subarray(0,2).toString() !== 'PK') return res.status(400).json({error:'Choose a valid original XLSX file.'});
+      if (!String(input.customerName || '').trim() || !String(input.projectAddress || '').trim() || !Number.isFinite(Number(input.customerSqft)) || Number(input.customerSqft) <= 0 || !Number.isFinite(Number(input.customerBudget)) || Number(input.customerBudget) < 0) return res.status(400).json({error:'Customer name, address, positive sqft and nonnegative budget are required.'});
+      if (!Number.isInteger(input.selectedArea) || input.selectedArea < 1 || input.selectedArea > 10) return res.status(400).json({error:'Choose Area 1–10.'});
+      try { validatePricingFactors(input); await validateAreaSelection(req.file.buffer, input.selectedArea); } catch(error: any) { return res.status(400).json({error:error.message}); }
       const newProjectId = `proj-${Date.now()}`;
       const newQuoteId = `quote-${Date.now()}`;
       const rates = await createRateSnapshot(input.currency || 'MYR');
@@ -762,7 +775,7 @@ app.post('/api/exports/pdf', async (req, res) => {
 
 async function startServer() {
   const app = await createApp();
-  const PORT = 3000;
+  const PORT = Number(process.env.PORT || 3000);
 
   // Vite middleware for development vs static serve for production.
   // This is intentionally local-only; Vercel serves dist and api/index.ts.
@@ -784,7 +797,7 @@ async function startServer() {
     });
   }
 
-  app.listen(PORT, '0.0.0.0', () => {
+  app.listen(PORT, '127.0.0.1', () => {
     console.log(`MOCOF AI Quotation Server running on http://localhost:${PORT}`);
   });
 }
