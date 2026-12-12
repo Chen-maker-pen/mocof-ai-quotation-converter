@@ -1,159 +1,115 @@
 # MOCOF AI Quotation Converter
 
-> Turn a Chinese supplier renovation quotation into a customer-ready, editable MOCOF quotation.
+> Turn a Chinese supplier renovation quotation into a customer-ready, editable English quotation in MYR, with Excel and PDF export.
 
-MOCOF AI Quotation Converter is a web application for renovation and custom-joinery teams. It reads supplier `.xlsx` or PDF quotations, detects the real customer spaces in the project, applies the relevant MOCOF quotation recipe, and produces a professional customer workbook in MYR.
+MOCOF AI Quotation Converter is a web application for renovation and custom-joinery teams. Staff enter the customer's details, choose the quotation Area (1–10, by the number of real rooms), and upload the supplier's Chinese `.xlsx` workbook. A background worker runs the selected Area recipe step by step, translates customer-facing text, recalculates prices, and returns a quotation that staff can review, edit and download.
 
-**Live application:** [mocof-ai-quotation-converter-2siq.vercel.app](https://mocof-ai-quotation-converter-2siq.vercel.app/)
+![New quotation page](docs/screenshots/new-quotation.png)
 
-## What it does today
+## Screenshots
 
-- Upload Chinese supplier Excel (`.xlsx`) quotations or PDF quotations.
-- Detect the quotation Area (Area 1–10) by counting real rooms only—not services such as Extra m², Curve, Wall Panel, or add-ons.
-- Store, select and trace the selected Area's documented MOCOF conversion prompts in the conversion workflow.
-- Translate source product descriptions into professional English while retaining source information for review.
-- Keep Whole House Total, Supplementary, room tables, product details, and supplier product photos.
-- Review and edit the quotation in an A–J spreadsheet grid with row numbers and cell references such as `E1`, `I2`, and `J44`.
-- Add boss instructions in plain English and apply them as audited AI cell transactions.
-- Export the reviewed customer quotation as Excel or PDF.
+| Choose the Area and upload | Rules and terminology |
+| --- | --- |
+| ![Area selection and upload](docs/screenshots/area-and-upload.png) | ![Rules page](docs/screenshots/rules.png) |
 
-## Important implementation status
+## Features
 
-The full MOCOF Prompt Documentation is preserved in
-[`server/documentedPrompts.ts`](server/documentedPrompts.ts): **415 exact
-prompt entries across Areas 1-10**. The app can detect an Area, display its
-exact recipe, construct an editable A:J workbook, and apply audited
-manager-entered prompt transactions.
+**Conversion**
+- Upload a Chinese supplier quotation workbook (`.xlsx`); sheets, merged cells, formulas and product photos are preserved.
+- Choose Area 1–10 by counting real customer rooms only. Services such as Extra m², Curve, Wall Panel and other add-ons are not rooms, and a file that does not match the chosen Area is rejected before conversion starts.
+- Run the Area recipe as an ordered sequence of steps, with a checkpoint after every step so an interrupted job resumes without repeating work.
+- Fail closed: a step the converter cannot apply exactly stops the job instead of producing a guessed quotation.
+- Translate customer-facing descriptions into professional English (Gemini), using an approved Chinese-to-English terminology dictionary first.
 
-However, a complete deterministic executor for every documented instruction,
-formula, merge and cell coordinate across all ten Areas is still in progress.
-The current generic workbook must be reviewed by an authorised MOCOF manager;
-it must not be described as a fully automatic replacement for the approved
-Google Sheets workflow yet. Fang and Joyce are validation examples only, never
-fixed production prices or templates.
+**Pricing**
+- Convert supplier prices to MYR with live exchange rates.
+- Customer-selected payable and supplementary factors (After Price = Before Price × factor).
+- Quotation types such as Project, with or without design-fee deduction.
+- A reconciled After Price summary for every Area, so totals can be checked against the source.
 
-See the complete current-state handover:
-[MOCOF_Quotation_Converter_Project_Handover.pdf](output/pdf/MOCOF_Quotation_Converter_Project_Handover.pdf).
+**Review and export**
+- Spreadsheet-style editor with column letters, row numbers and cell references (for example `J7 is 20% discount of I7`).
+- Manager instructions in plain English, applied as audited cell changes marked Applied, Needs Review or Failed.
+- In-browser PDF preview with page and zoom controls.
+- Excel and PDF download of the customer quotation only. PDF pagination keeps merged items, descriptions and "Total Price" subtotals with the rows they belong to.
 
-## Main workflow
+**Admin**
+- Terminology dictionary, markup/discount/tax rules, company branding, terms and conditions, and boss editing rules.
+
+## Tech stack
+
+| Layer | Technology |
+| --- | --- |
+| Frontend | React 19, TypeScript, Vite 6, Tailwind CSS 4, Motion, Lucide icons |
+| API | Express 4 (local) and a Vercel serverless function (`api/`) |
+| AI | Google Gemini via `@google/genai` |
+| Workbooks | ExcelJS, JSZip (direct OOXML edits that keep the source layout) |
+| PDF | LibreOffice headless (same-workbook rendering) and jsPDF / jspdf-autotable |
+| Storage | Vercel Blob for source files, results and job state |
+| Background jobs | GitHub Actions worker, started by repository dispatch |
+| Hosting | Vercel |
+| Tests | Node test runner with `tsx` |
+| Package manager | Bun |
+
+## Architecture
+
+Vercel functions handle only the website, job creation and status polling. The long, multi-step conversion runs in GitHub Actions so it is not cut off by the serverless time limit.
 
 ```text
-Upload Chinese quotation
-        ↓
-Detect Area and read source tables
-        ↓
-Select MOCOF Area recipe and parse/translate source content
-        ↓
-Review / edit the customer spreadsheet
-        ↓
-Apply boss prompts, save a draft, export XLSX or PDF
+Browser upload ──► Vercel Blob (immutable source file)
+                └► GitHub Actions dispatch
+                     └► Worker runs the selected Area recipe in order
+                          └► Vercel Blob (converted XLSX, PDF and result JSON)
+Browser polls job status ◄─┘  then opens preview, editor and downloads
 ```
 
-## Spreadsheet-first quotation editor
-
-The customer workbook is intentionally spreadsheet-based because the approved MOCOF prompt documentation uses exact coordinates and formulas.
-
-- Visible column letters and row numbers
-- Direct in-cell editing
-- Formula visibility and editable values
-- Cell-based instructions, for example: `J7 is 20% discount of I7`
-- Prompt transaction status: **Applied**, **Needs Review**, or **Failed**
-- Prompt trace panel showing the documented Area recipe used for the quotation
-
-## Technology
-
-- React + TypeScript + Vite
-- Express API
-- Gemini API (`@google/genai`) for Chinese-to-English extraction and prompt transactions
-- ExcelJS for workbook parsing and XLSX export
-- jsPDF for PDF export
-- Vercel for deployment
+The official Area recipe documents and brand artwork are private business assets. They are not stored in this repository: the worker loads them from encrypted GitHub Actions secrets (`MOCOF_RECIPE_ASSETS_1…5`) or, locally, from a file named by `MOCOF_RECIPE_ASSETS_FILE`.
 
 ## Run locally
 
-### Requirements
-
-- [Bun](https://bun.sh/) 1.0 or later
-- A Gemini API key from Google AI Studio (required for PDF extraction and natural-language prompt transactions)
-
-### Setup
+Requirements: [Bun](https://bun.sh/) 1.x, Node.js 22, and a Gemini API key.
 
 ```bash
 git clone https://github.com/Chen-maker-pen/mocof-ai-quotation-converter.git
 cd mocof-ai-quotation-converter
 bun install
+cp .env.example .env      # then fill in GEMINI_API_KEY
+bun run dev               # builds and starts http://localhost:3000
 ```
 
-Create a `.env` file in the project folder:
-
-```env
-GEMINI_API_KEY="your_gemini_api_key"
-```
-
-Start the app:
+Run the tests:
 
 ```bash
-bun run dev
+npm test
 ```
 
-Open [http://localhost:3000](http://localhost:3000).
-
-## Production architecture: persistent background conversion
-
-Vercel functions are intentionally used only for the website, job creation,
-and job-status polling. They are not a safe place to run a full, multi-step
-Gemini quotation conversion because the request can time out.
-
-```text
-Browser upload → Vercel Blob (immutable source file)
-              → GitHub Actions dispatch
-              → GitHub Actions worker (runs selected Area recipe in order)
-              → Vercel Blob (preserved converted XLSX + result JSON)
-              → Browser polls job status and opens the editable quote
-```
-
-The worker is a safety scaffold until an approved `AreaRecipeExecutor` is
-connected. It fails closed: it will never use the old generic table builder or
-claim a prompt was applied when it was not.
+Tests that need the private recipe file or real customer workbooks are skipped or fail with a "missing document" message when those files are not configured.
 
 ## Deploy to Vercel
 
-1. Import this repository into Vercel.
-2. In **Project Settings → Environment Variables**, add these values for Production and Preview:
-   - `GEMINI_API_KEY`
-   - `BLOB_READ_WRITE_TOKEN` (create a Vercel Blob store and copy its token)
-   - `GITHUB_DISPATCH_TOKEN` (a GitHub fine-grained token with **Contents: Read and write** for this repository)
-   - `MOCOF_GITHUB_REPOSITORY` = `Chen-maker-pen/mocof-ai-quotation-converter`
-3. In the GitHub repository, open **Settings → Secrets and variables → Actions** and add:
-   - `BLOB_READ_WRITE_TOKEN` (the same Vercel Blob token)
-   - `GEMINI_API_KEY` (the same server-only Gemini key)
-4. Redeploy Vercel. The app can then queue a persistent conversion job instead of waiting inside a browser request. GitHub Actions has a 30-minute timeout for the worker.
+1. Import the repository into Vercel.
+2. In **Project Settings → Environment Variables**, add `GEMINI_API_KEY`, `BLOB_READ_WRITE_TOKEN`, `GITHUB_DISPATCH_TOKEN` (fine-grained token with Contents: read and write on this repository) and `MOCOF_GITHUB_REPOSITORY`.
+3. In **GitHub → Settings → Secrets and variables → Actions**, add `BLOB_READ_WRITE_TOKEN`, `GEMINI_API_KEY` and the `MOCOF_RECIPE_ASSETS_*` secrets.
+4. Redeploy.
 
-> Do not put the Gemini API key in frontend code or commit it to GitHub.
+Never put API keys in frontend code or commit them.
 
-## Important review practice
-
-AI prepares the quotation, but prices, discounts, formulas, product specifications, and customer details must be reviewed by an authorised MOCOF manager before sending the final customer version. The original supplier workbook is retained as the source record, while the customer workbook is the editable output.
-
-## Handover and next development work
-
-The next developer should implement an `AreaRecipeExecutor` that runs every
-selected Area prompt in documented order against a template/workbook with the
-same A1 cell coordinates used by the original Google Sheets process. It should
-write a prompt-to-cell transaction log and have approved fixture tests for
-Areas 1-10. See the PDF handover for the full implementation plan, deployment
-notes and known Vercel/Gemini limitations.
-
-## Repository structure
+## Project structure
 
 ```text
-api/                 Vercel API entry point
-server/              Parser, calculation engine, Gemini service, exports
-src/                 React application and quotation editor
-server/documentedPrompts.ts
-                     Area 1–10 prompt documentation used by the converter
+api/          Vercel API entry point
+server/       Recipe executor, Area planners, workbook editing, pricing, PDF pagination, Gemini service
+src/          React app: upload, conversion status, editor, PDF preview, admin rules
+worker/       Background conversion worker (GitHub Actions)
+scripts/      Release and worker verification scripts
+tests/        Unit and regression tests
+.github/      Conversion, release acceptance and Gemini test workflows
 ```
+
+## Status
+
+Areas 2, 3, 4 and 6 have been checked against real customer files. Areas 1, 5 and 7–10 run on test samples and are marked "Test preview" in the app until they are checked with real files. Every quotation should be reviewed by an authorised MOCOF staff member before it is sent to a customer.
 
 ---
 
-Built for MOCOF SDN BHD — innovative, versatile, flexible custom renovation quotations.
+Built for MOCOF SDN BHD.
