@@ -1,0 +1,6 @@
+import {test} from 'node:test';import assert from 'node:assert/strict';import {planArea1} from '../server/area1Planner.js';import {officialAreaCatalog} from '../server/officialAreaCatalog.js';
+function context(id:string):any{const recipe=officialAreaCatalog.find(r=>r.area===1)!;return {recipe,step:recipe.steps.find(s=>s.id===id),customer:{name:'Test',address:'Test',sqft:600,budget:100000,currency:'MYR',quotationType:'project'},history:[],sheets:[{name:'Summary',cells:{E1:{value:'Title'},A5:{value:'全屋汇总'},A8:{value:'合计:'}},mergedRanges:[]}]};}
+test('Area 1 inserts six rows before original single-room total',()=>{const p=planArea1(context('A1-S007'));assert.equal(p.status,'ready');assert.equal(p.operations[0].beforeRow,8);assert.equal(p.operations[0].count,6);assert.equal(p.operations.at(-1)?.address,'B13');});
+test('Three-room source is rejected before mutation',()=>{const c=context('A1-S002');c.sheets[0].cells.A8.value=2;assert.equal(planArea1(c).status,'needs_review');assert.equal(planArea1(c).operations.length,0);});
+test('Area 1 Project clears row13 fee, not Area3 row15',()=>{const p=planArea1(context('A1-S008'));assert.deepEqual(p.operations.filter(x=>x.kind==='clear').map(x=>x.address),['F13','G13','J13']);});
+test('Unresolved Area 1 totals are not guessed',()=>assert.equal(planArea1(context('A1-S017')).status,'needs_review'));
